@@ -1,0 +1,372 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Нейросети! — Проверка модели Teachable Machine</title>
+
+  <!-- TensorFlow.js + Teachable Machine -->
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.21.0/dist/tf.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@teachablemachine/image@0.8.4/dist/teachablemachine-image.min.js"></script>
+
+  <style>
+    :root{
+      --bg:#0b0f1a; --bg2:#0e1630; --text:#e6f1ff; --muted:#94a3b8;
+      --accent:#4cc9f0; --accent2:#a855f7; --ok:#22c55e; --warn:#f59e0b; --err:#ef4444;
+      --card:#0f172acc; --border:#24324f; --shadow:0 10px 30px rgba(0,0,0,.35)
+    }
+    *{box-sizing:border-box} html,body{height:100%}
+    body{
+      margin:0; font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial;
+      color:var(--text);
+      background: radial-gradient(1200px 800px at 20% -10%, #1b2551 0%, rgba(9,10,22,0) 60%),
+                  radial-gradient(1000px 700px at 120% 20%, #2a1946 0%, rgba(9,10,22,0) 60%),
+                  linear-gradient(120deg, var(--bg), var(--bg2));
+      overflow-x:hidden;
+    }
+
+    /* === Animated neural network background === */
+    #neurobg{
+      position: fixed; inset: 0; z-index: 0; pointer-events: none;
+      background:
+        radial-gradient(1200px 800px at 20% -10%, #1b2551 0%, rgba(9,10,22,0) 60%),
+        radial-gradient(900px 600px at 120% 10%, #2a1946 0%, rgba(9,10,22,0) 60%),
+        linear-gradient(120deg,#0b0f1a,#0e1630);
+    }
+    #brain{
+      position: fixed; inset: 0; margin:auto; width:min(40vw,520px);
+      opacity:.18; filter: drop-shadow(0 0 14px rgba(120,220,255,.35));
+      z-index: 0; pointer-events:none; mix-blend-mode:screen;
+      display:none; /* включи, если добавишь brain.png */
+    }
+
+    header{position:relative; z-index:1; max-width:1200px; margin:28px auto 8px; padding:0 24px;
+           display:flex; align-items:center; gap:16px}
+    .logo{width:56px; height:56px; border-radius:12px; background:#ffffff10; display:grid; place-items:center; overflow:hidden}
+    .logo img{width:100%; height:100%; object-fit:contain; filter:invert(1) contrast(110%)}
+    .title h1{margin:0; font-size:clamp(26px,3.2vw,44px); font-weight:800;
+      background:linear-gradient(90deg,var(--accent),var(--accent2));
+      -webkit-background-clip:text; background-clip:text; color:transparent}
+    .title p{margin:6px 0 0; color:var(--muted)}
+
+    main{position:relative; z-index:1; max-width:1200px; margin:16px auto 60px; padding:0 24px;
+         display:grid; grid-template-columns:1.25fr .75fr; gap:20px}
+    @media (max-width: 980px){ main{grid-template-columns:1fr} }
+
+    .card{background:var(--card); border:1px solid var(--border); border-radius:18px;
+          padding:18px; box-shadow:var(--shadow); backdrop-filter:blur(6px)}
+
+    h2{margin:0 0 12px; font-size:20px}
+    .controls{display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin-bottom:12px}
+    button,.btn{background:linear-gradient(90deg,var(--accent),var(--accent2));
+      border:none; color:#fff; font-weight:700; padding:10px 14px; border-radius:12px; cursor:pointer}
+    .btn-outline{background:transparent; border:1px dashed var(--accent); color:var(--text)}
+    input[type="file"]{display:none}
+    .hint{color:var(--muted); font-size:12.5px}
+
+    .preview{width:100%; aspect-ratio:16/9; background:#020617; border:1px solid var(--border);
+             border-radius:14px; display:grid; place-items:center; overflow:hidden}
+    .preview video,.preview img{max-width:100%; max-height:100%}
+
+    .status{margin-top:10px; font-size:14px}
+    .ok{color:var(--ok)} .warn{color:var(--warn)} .err{color:var(--err)}
+
+    .preds{margin-top:10px; display:grid; gap:10px}
+    .bar{display:flex; align-items:center; gap:10px}
+    .bar .name{width:30%; min-width:120px; color:#cbd5e1}
+    .bar .meter{flex:1; height:10px; background:#0b1223; border:1px solid #1f2a44; border-radius:20px; overflow:hidden}
+    .bar .meter > i{display:block; height:100%; background:linear-gradient(90deg,var(--accent),var(--accent2))}
+
+    .threshold{margin-top:12px; background:#0a1226; border:1px solid #1f2a44; border-radius:12px; padding:12px}
+    .th-row{display:flex; align-items:center; gap:10px}
+    .th-row input[type=range]{flex:1}
+    .th-val{min-width:60px; text-align:right; font-weight:700}
+    .note{margin-top:6px; color:var(--muted); font-size:12.5px}
+  </style>
+</head>
+<body>
+
+  <!-- Neural network animated background -->
+  <canvas id="neurobg" aria-hidden="true"></canvas>
+  <!-- Optional brain overlay (set display:block in CSS and add brain.png if you want it) -->
+  <img id="brain" src="brain.png" alt="" aria-hidden="true" />
+
+  <header>
+    <div class="logo"><img src="logo.png" alt="РАНХиГС" onerror="this.style.display='none'"/></div>
+    <div class="title">
+      <h1>Нейросети!</h1>
+      <p>Демонстрация: загрузка и проверка модели <strong>Teachable Machine</strong> прямо в браузере.</p>
+    </div>
+  </header>
+
+  <main>
+    <section class="card">
+      <h2>Ввод и предпросмотр</h2>
+      <div class="controls">
+        <button id="btn-webcam" class="btn">Камера</button>
+        <label for="file" class="btn btn-outline">Выберите файл</label>
+        <input id="file" type="file" accept="image/*" />
+        <span id="filename" class="hint">Файл не выбран</span>
+      </div>
+
+      <div class="preview">
+        <video id="webcam" autoplay playsinline style="display:none"></video>
+        <img id="img" alt="preview" style="display:none" />
+        <div id="ph" class="hint">Включите камеру или загрузите изображение</div>
+      </div>
+
+      <!-- Confidence threshold -->
+      <div class="threshold">
+        <div class="th-row">
+          <strong>Порог уверенности:</strong>
+          <input id="th" type="range" min="0" max="1" step="0.01" value="0.65">
+          <div class="th-val"><span id="thVal">0.65</span></div>
+        </div>
+        <div class="note">Если максимальная вероятность ниже порога — итоговая метка будет <b>«Другое»</b>.</div>
+      </div>
+
+      <div id="status" class="status">Загрузка модели…</div>
+    </section>
+
+    <aside class="card">
+      <h2>Результаты</h2>
+      <div id="preds" class="preds">
+        <div class="hint">Здесь появятся вероятности по классам</div>
+      </div>
+    </aside>
+  </main>
+
+  <script>
+  // ---------- Neural network canvas animation ----------
+  (() => {
+    const cvs = document.getElementById('neurobg');
+    const ctx = cvs.getContext('2d');
+    let W, H, DPR = Math.min(window.devicePixelRatio || 1, 2);
+
+    function resize(){
+      W = cvs.clientWidth = window.innerWidth;
+      H = cvs.clientHeight = window.innerHeight;
+      cvs.width  = Math.floor(W * DPR);
+      cvs.height = Math.floor(H * DPR);
+      ctx.setTransform(DPR,0,0,DPR,0,0);
+    }
+    window.addEventListener('resize', resize, {passive:true});
+    resize();
+
+    const NODE_DENSITY = 0.00018;
+    const LINK_RADIUS  = 180;
+    const GLOW_COLOR   = 'rgba(120,220,255,';
+    const LINE_COLOR   = 'rgba(90,160,220,';
+    const BG_SPARKS    = 12;
+    const SPEED        = 0.12;
+
+    const N = Math.floor(W * H * NODE_DENSITY);
+    const nodes = new Array(N).fill(0).map(() => ({
+      x: Math.random()*W,
+      y: Math.random()*H,
+      vx: (Math.random()-0.5) * SPEED,
+      vy: (Math.random()-0.5) * SPEED,
+      r: 1.2 + Math.random()*1.2
+    }));
+
+    const sparks = new Array(BG_SPARKS).fill(0).map(() => ({a:0,b:0,t:Math.random(),v:0.003+Math.random()*0.004}));
+    function resetSpark(s){
+      s.a = (Math.random()*nodes.length)|0;
+      let b = s.a, best=Infinity;
+      for (let i=0;i<40;i++){
+        const j = (Math.random()*nodes.length)|0;
+        const dx = nodes[j].x - nodes[s.a].x;
+        const dy = nodes[j].y - nodes[s.a].y;
+        const d2 = dx*dx+dy*dy;
+        if (d2>0 && d2<best && d2 < LINK_RADIUS*LINK_RADIUS){ best=d2; b=j; }
+      }
+      s.b = b; s.t = 0; s.v = 0.004 + Math.random()*0.006;
+    }
+    sparks.forEach(resetSpark);
+
+    // optional mouse influence
+    const mouse = {x:-9999,y:-9999};
+    window.addEventListener('mousemove', e => { mouse.x=e.clientX; mouse.y=e.clientY; }, {passive:true});
+    window.addEventListener('mouseleave', ()=>{ mouse.x=-9999; mouse.y=-9999; }, {passive:true});
+
+    function step(){
+      ctx.clearRect(0,0,W,H);
+
+      // links
+      for (let i=0;i<nodes.length;i++){
+        const n1 = nodes[i];
+        for (let j=i+1;j<nodes.length;j++){
+          const n2 = nodes[j];
+          const dx = n2.x - n1.x, dy = n2.y - n1.y;
+          const d2 = dx*dx + dy*dy;
+          if (d2 < LINK_RADIUS*LINK_RADIUS){
+            const d = Math.sqrt(d2);
+            const a = 1 - d / LINK_RADIUS;
+            ctx.strokeStyle = LINE_COLOR + (0.35*a) + ')';
+            ctx.lineWidth = 0.8 * a;
+            ctx.beginPath(); ctx.moveTo(n1.x, n1.y); ctx.lineTo(n2.x, n2.y); ctx.stroke();
+          }
+        }
+      }
+
+      // nodes
+      for (const n of nodes){
+        const mdx = n.x - mouse.x, mdy = n.y - mouse.y, md2 = mdx*mdx+mdy*mdy;
+        if (md2 < 10000){ n.vx += mdx* -0.00002; n.vy += mdy* -0.00002; }
+        n.x += n.vx; n.y += n.vy;
+        if (n.x< -20|| n.x> W+20) n.vx*=-1;
+        if (n.y< -20|| n.y> H+20) n.vy*=-1;
+
+        ctx.beginPath(); ctx.fillStyle = GLOW_COLOR + '0.12)'; ctx.arc(n.x, n.y, n.r*6, 0, Math.PI*2); ctx.fill();
+        ctx.beginPath(); ctx.fillStyle = GLOW_COLOR + '0.8)';  ctx.arc(n.x, n.y, n.r,   0, Math.PI*2); ctx.fill();
+      }
+
+      // sparks
+      for (const s of sparks){
+        const A = nodes[s.a], B = nodes[s.b];
+        if (!A || !B) { resetSpark(s); continue; }
+        s.t += s.v; if (s.t>=1){ resetSpark(s); continue; }
+        const x = A.x + (B.x - A.x)*s.t;
+        const y = A.y + (B.y - A.y)*s.t;
+        ctx.beginPath();
+        ctx.fillStyle = GLOW_COLOR + '0.85)';
+        ctx.shadowColor = 'rgba(120,220,255,.8)'; ctx.shadowBlur = 12;
+        ctx.arc(x, y, 1.4, 0, Math.PI*2); ctx.fill();
+        ctx.shadowBlur = 0;
+      }
+
+      requestAnimationFrame(step);
+    }
+    step();
+  })();
+  </script>
+
+  <script>
+  // ---------- TM UI ----------
+  (async () => {
+    const statusEl = document.getElementById('status');
+    const predsEl  = document.getElementById('preds');
+    const webcamBtn= document.getElementById('btn-webcam');
+    const webcam   = document.getElementById('webcam');
+    const img      = document.getElementById('img');
+    const fileInput= document.getElementById('file');
+    const filename = document.getElementById('filename');
+    const ph       = document.getElementById('ph');
+    const thInput  = document.getElementById('th');
+    const thVal    = document.getElementById('thVal');
+
+    let model, running = false, threshold = parseFloat(thInput.value);
+
+    thInput.addEventListener('input', () => {
+      threshold = parseFloat(thInput.value);
+      thVal.textContent = threshold.toFixed(2);
+    });
+
+    // загрузка модели БЕЗ query-параметров
+    try {
+      const modelURL    = './model.json';
+      const metadataURL = './metadata.json';
+      model = await tmImage.load(modelURL, metadataURL);
+      statusEl.textContent = 'Модель загружена. Готово к проверке.';
+      statusEl.className = 'status ok';
+    } catch (e) {
+      console.error('Model load error:', e);
+      statusEl.innerHTML =
+        'Ошибка загрузки модели. Откройте Console (F12) → вкладка <b>Network</b> и проверьте '+
+        '<code>model.json</code> / <code>weights.bin</code>.';
+      statusEl.className = 'status err';
+      return;
+    }
+
+    webcamBtn.addEventListener('click', async () => {
+      try {
+        if (!running) {
+          const isHttps = location.protocol === 'https:' || location.hostname === 'localhost';
+          if (!isHttps) {
+            statusEl.textContent = 'Камера доступна только по HTTPS или на localhost.';
+            statusEl.className = 'status warn';
+            return;
+          }
+          const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' } });
+          webcam.srcObject = stream;
+          webcam.style.display = 'block';
+          img.style.display = 'none';
+          ph.style.display = 'none';
+          webcamBtn.textContent = 'Отключить камеру';
+          running = true;
+          loop();
+        } else {
+          stopWebcam();
+        }
+      } catch (err) {
+        console.error('Webcam error:', err);
+        statusEl.textContent = 'Нет доступа к камере. Разрешите доступ или используйте файл.';
+        statusEl.className = 'status warn';
+      }
+    });
+
+    function stopWebcam(){
+      const tracks = webcam.srcObject ? webcam.srcObject.getTracks() : [];
+      tracks.forEach(t => t.stop());
+      webcam.srcObject = null;
+      webcam.style.display = 'none';
+      ph.style.display = 'grid';
+      webcamBtn.textContent = 'Камера';
+      running = false;
+    }
+
+    fileInput.addEventListener('change', async (e) => {
+      const f = e.target.files[0];
+      if (!f) return;
+      filename.textContent = f.name;
+      const url = URL.createObjectURL(f);
+      img.src = url; await img.decode();
+      img.style.display = 'block';
+      webcam.style.display = 'none';
+      ph.style.display = 'none';
+      if (running) stopWebcam();
+      predict(img);
+    });
+
+    async function loop(){
+      if (!running) return;
+      await predict(webcam);
+      requestAnimationFrame(loop);
+    }
+
+    async function predict(source){
+      try{
+        const predictions = await model.predict(source, false);
+        const sorted = [...predictions].sort((a,b)=> b.probability - a.probability);
+        render(sorted);
+      }catch(err){
+        console.error('Predict error:', err);
+        statusEl.textContent = 'Ошибка предсказания (см. Console).';
+        statusEl.className = 'status err';
+      }
+    }
+
+    function render(list){
+      predsEl.innerHTML = '';
+      list.forEach(p => {
+        const row   = document.createElement('div'); row.className = 'bar';
+        const name  = document.createElement('div'); name.className = 'name'; name.textContent = p.className;
+        const meter = document.createElement('div'); meter.className = 'meter';
+        const fill  = document.createElement('i');   fill.style.width = (p.probability*100).toFixed(1) + '%';
+        const perc  = document.createElement('div'); perc.style.minWidth='60px'; perc.textContent = (p.probability*100).toFixed(1)+'%';
+        meter.appendChild(fill);
+        row.appendChild(name); row.appendChild(meter); row.appendChild(perc);
+        predsEl.appendChild(row);
+      });
+
+      const top = list[0];
+      const finalLabel = (top && top.probability >= threshold) ? top.className : 'Другое';
+      const finalEl = document.createElement('div');
+      finalEl.style.marginTop = '8px';
+      finalEl.innerHTML = `<strong>Итог:</strong> ${finalLabel} <span class="hint">(порог: ${threshold.toFixed(2)})</span>`;
+      predsEl.appendChild(finalEl);
+    }
+  })();
+  </script>
+</body>
+</html>
